@@ -1,0 +1,134 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper functions for Role-Based Access Control (RBAC)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    
+    function isLeadership() {
+      return isAuthenticated() && (
+        getUserData().role == 'President' || 
+        getUserData().role == 'Vice President'
+      );
+    }
+    
+    function isDomainLeader(domainId) {
+      return isAuthenticated() && (
+        isLeadership() || 
+        (getUserData().domainId == domainId && (
+          getUserData().role == 'Chief' || 
+          getUserData().role == 'Lead' || 
+          getUserData().role == 'Co-Lead'
+        ))
+      );
+    }
+    
+    function isMemberOwner(memberId) {
+      return isAuthenticated() && getUserData().memberId == memberId;
+    }
+
+    // Users Collection
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow write: if isLeadership() || request.auth.uid == userId;
+    }
+
+    // Members Collection (120 members)
+    match /members/{memberId} {
+      allow read: if isAuthenticated();
+      allow write: if isLeadership() || (resource != null && isDomainLeader(resource.data.domainId));
+    }
+
+    // Domains Collection
+    match /domains/{domainId} {
+      allow read: if isAuthenticated();
+      allow write: if isLeadership();
+    }
+
+    // Domain Rules
+    match /domainRules/{ruleId} {
+      allow read: if isAuthenticated();
+      allow write: if isLeadership() || (resource != null && isDomainLeader(resource.data.domainId));
+    }
+
+    // Sessions Collection
+    match /sessions/{sessionId} {
+      allow read: if isAuthenticated();
+      allow create: if isLeadership() || isDomainLeader(request.resource.data.domainId);
+      allow update, delete: if isLeadership() || isDomainLeader(resource.data.domainId);
+    }
+
+    // Attendance Collection
+    match /attendance/{attendanceId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isLeadership() || isDomainLeader(request.resource.data.domainId);
+      allow delete: if isLeadership();
+    }
+
+    // Tasks Collection
+    match /tasks/{taskId} {
+      allow read: if isAuthenticated();
+      allow create: if isLeadership() || isDomainLeader(request.resource.data.domainId);
+      allow update: if isLeadership() || isDomainLeader(resource.data.domainId) || isMemberOwner(resource.data.memberId);
+      allow delete: if isLeadership();
+    }
+
+    // Projects Collection
+    match /projects/{projectId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isLeadership() || isDomainLeader(request.resource.data.domainId);
+      allow delete: if isLeadership();
+    }
+
+    // Contributions Collection
+    match /contributions/{contributionId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isLeadership() || isDomainLeader(resource.data.domainId);
+      allow delete: if isLeadership();
+    }
+
+    // Resources Collection
+    match /resources/{resourceId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isLeadership() || isDomainLeader(request.resource.data.domainId);
+    }
+
+    // LeetCode Progress Collection
+    match /leetcodeProgress/{recordId} {
+      allow read: if isAuthenticated();
+      allow write: if isLeadership() || isDomainLeader('tech') || isMemberOwner(request.resource.data.memberId);
+    }
+
+    // Alerts Collection
+    match /alerts/{alertId} {
+      allow read: if isAuthenticated();
+      allow write: if isLeadership() || (resource != null && isDomainLeader(resource.data.domainId));
+    }
+
+    // Recommendations Collection
+    match /recommendations/{recId} {
+      allow read: if isAuthenticated();
+      allow write: if isLeadership() || (resource != null && isDomainLeader(resource.data.domainId));
+    }
+
+    // Settings Collection
+    match /settings/{settingId} {
+      allow read: if isAuthenticated();
+      allow write: if isLeadership();
+    }
+
+    // Audit Logs Collection
+    match /auditLogs/{logId} {
+      allow read: if isLeadership();
+      allow create: if isAuthenticated();
+      allow update, delete: if false; // Audit logs are immutable!
+    }
+  }
+}
